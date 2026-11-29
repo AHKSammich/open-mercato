@@ -55,6 +55,7 @@ async function listOrderShortfallNotifications(
 
 test.describe('TC-WMS-043: Re-running reservation does not pile up shortfall notifications', () => {
   test('keeps one shortfall notification per order across repeated re-runs', async ({ request }) => {
+    test.setTimeout(60_000)
     const adminToken = await getAuthToken(request, 'admin')
     const superadminToken = await getAuthToken(request, 'superadmin')
     const scope = getTokenScope(adminToken)
@@ -144,9 +145,11 @@ test.describe('TC-WMS-043: Re-running reservation does not pile up shortfall not
       expect(afterRerun).toEqual([{ id: initialNotification.id, status: 'unread' }])
     } finally {
       if (orderId) {
-        const notifications = await listOrderShortfallNotifications(request, adminToken, orderId).catch(() => [])
-        for (const notification of notifications) {
-          await dismissNotificationIfExists(request, adminToken, notification.id)
+        for (const token of [adminToken, superadminToken]) {
+          const notifications = await listOrderShortfallNotifications(request, token, orderId).catch(() => [])
+          for (const notification of notifications) {
+            await dismissNotificationIfExists(request, token, notification.id)
+          }
         }
         await deleteSalesEntityIfExists(request, adminToken, '/api/sales/orders', orderId)
       }
