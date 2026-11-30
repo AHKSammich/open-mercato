@@ -145,7 +145,9 @@ test.describe('TC-WMS-043: Re-running reservation does not pile up shortfall not
       expect(afterRerun).toEqual([{ id: initialNotification.id, status: 'unread' }])
     } finally {
       if (orderId) {
-        for (const token of [adminToken, superadminToken]) {
+        for (const role of ['admin', 'superadmin', 'employee'] as const) {
+          const token = await getAuthToken(request, role).catch(() => null)
+          if (!token) continue
           const notifications = await listOrderShortfallNotifications(request, token, orderId).catch(() => [])
           for (const notification of notifications) {
             await dismissNotificationIfExists(request, token, notification.id)

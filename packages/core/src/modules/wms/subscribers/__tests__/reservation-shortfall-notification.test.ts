@@ -37,8 +37,7 @@ describe('wms reservation-shortfall-notification subscriber', () => {
 
     expect(createForFeatureMock).toHaveBeenCalledTimes(2)
     const [first, second] = createForFeatureMock.mock.calls.map(([input]) => input)
-    expect(first.groupKey).toEqual(expect.any(String))
-    expect(first.groupKey).not.toHaveLength(0)
+    expect(first.groupKey).toBe('wms.inventory.reservation_shortfall:order-1')
     expect(second.groupKey).toBe(first.groupKey)
     expect(second.bodyVariables?.shortfallQuantity).toBe('3')
     expect(createForFeatureMock.mock.calls[1][1]).toEqual({ tenantId: 'tenant-1', organizationId: 'org-1' })
@@ -49,8 +48,7 @@ describe('wms reservation-shortfall-notification subscriber', () => {
     await handle(buildPayload('order-2', 5), ctx)
 
     const [first, second] = createForFeatureMock.mock.calls.map(([input]) => input)
-    expect(first.groupKey).toEqual(expect.any(String))
-    expect(second.groupKey).toEqual(expect.any(String))
-    expect(second.groupKey).not.toBe(first.groupKey)
+    expect(first.groupKey).toBe('wms.inventory.reservation_shortfall:order-1')
+    expect(second.groupKey).toBe('wms.inventory.reservation_shortfall:order-2')
   })
 })
