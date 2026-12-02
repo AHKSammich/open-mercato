@@ -182,18 +182,20 @@ describe('wms sales order warehouse assignment commands', () => {
 
     it('removes a first-time assignment from the log the command bus records', async () => {
       const em = createEm()
-      let assignment: { id: string; warehouse: { id: string }; deletedAt: Date | null } | null = null
+      const stored: { row: { id: string; warehouse: { id: string }; deletedAt: Date | null } | null } = { row: null }
       em.findOne.mockImplementation(async (entity: unknown, filters: { id?: string }) => {
         if (entity === Warehouse) return [warehouseA, warehouseB].find((row) => row.id === filters.id) ?? null
-        if (entity === SalesOrderWarehouseAssignment && assignment) {
-          if ('id' in filters) return filters.id === assignment.id ? assignment : null
-          return assignment
+        const row = stored.row
+        if (entity === SalesOrderWarehouseAssignment && row) {
+          if ('id' in filters) return filters.id === row.id ? row : null
+          return row
         }
         return null
       })
       em.create.mockImplementation((_entity: unknown, payload: Record<string, unknown>) => {
-        assignment = { id: 'assignment-new', deletedAt: null, ...payload } as NonNullable<typeof assignment>
-        return assignment
+        const row = { id: 'assignment-new', deletedAt: null, warehouse: warehouseB, ...payload }
+        stored.row = row
+        return row
       })
       const ctx = createCtx(em)
       const handler = commandRegistry.get('wms.sales-order.assign-warehouse')!
@@ -205,7 +207,7 @@ describe('wms sales order warehouse assignment commands', () => {
 
       await handler.undo!({ input, ctx, logEntry: { commandPayload: log?.payload } })
 
-      expect(assignment!.deletedAt).toBeInstanceOf(Date)
+      expect(stored.row?.deletedAt).toBeInstanceOf(Date)
     })
 
     it('restores the previous warehouse from a log recorded with the nested after snapshot', async () => {
