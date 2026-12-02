@@ -39,9 +39,10 @@ async function assignWarehouse(
   orderId: string,
   warehouseId: string,
 ): Promise<string> {
+  const { tenantId, organizationId } = getTokenScope(token)
   const response = await apiRequest(request, 'PUT', `/api/wms/sales-orders/${orderId}/warehouse-assignment`, {
     token,
-    data: { warehouseId },
+    data: { tenantId, organizationId, warehouseId },
   })
   expect(response.ok(), `PUT warehouse-assignment -> ${warehouseId}: ${response.status()}`).toBeTruthy()
   const body = await readJsonSafe<AssignResponse>(response)
