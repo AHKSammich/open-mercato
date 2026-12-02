@@ -25,7 +25,7 @@ type AssignmentSnapshot = {
 
 type AssignWarehouseUndoPayload = {
   before: AssignmentSnapshot | null
-  after: AssignmentSnapshot | null
+  after: AssignmentSnapshot | { after?: AssignmentSnapshot | null } | null
 }
 
 type UnassignWarehouseUndoPayload = {
@@ -81,6 +81,14 @@ async function loadAssignment(
     undefined,
     scope as { organizationId: string; tenantId: string },
   )
+}
+
+function unwrapLegacyAfterSnapshot(
+  after: AssignmentSnapshot | { after?: AssignmentSnapshot | null } | null,
+): AssignmentSnapshot | null {
+  if (!after) return null
+  if ('id' in after) return after
+  return after.after ?? null
 }
 
 function snapshotAssignment(
@@ -166,7 +174,7 @@ const assignWarehouseHandler: CommandHandler<
     const scope = resolveScope(ctx, input)
     const em = resolveEm(ctx)
     const updated = await loadAssignment(em, input.salesOrderId, scope)
-    return { after: snapshotAssignment(updated) }
+    return snapshotAssignment(updated)
   },
 
   buildLog: async ({ input, result, ctx, snapshots }) => {
@@ -191,7 +199,7 @@ const assignWarehouseHandler: CommandHandler<
     if (!payload) return
     const em = resolveEm(ctx)
 
-    const after = payload.after
+    const after = unwrapLegacyAfterSnapshot(payload.after)
     const before = payload.before
 
     if (after) {

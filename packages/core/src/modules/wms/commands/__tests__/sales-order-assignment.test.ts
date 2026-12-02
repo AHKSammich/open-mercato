@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import { commandRegistry } from '@open-mercato/shared/lib/commands/registry'
+import { SalesOrderWarehouseAssignment, Warehouse } from '../../data/entities'
 
 jest.mock('@open-mercato/shared/lib/i18n/server', () => ({
   resolveTranslations: async () => ({
@@ -122,5 +123,84 @@ describe('wms sales order warehouse assignment commands', () => {
     expect(result).toEqual({ ok: true })
     expect(existing.deletedAt).toBeInstanceOf(Date)
     expect(em.flush).toHaveBeenCalled()
+  })
+
+  describe('undo of a warehouse reassignment', () => {
+    const warehouseA = { id: 'warehouse-a', tenantId: TENANT, organizationId: ORG, isActive: true, deletedAt: null }
+    const warehouseB = { id: 'warehouse-b', tenantId: TENANT, organizationId: ORG, isActive: true, deletedAt: null }
+    const input = { salesOrderId: 'order-1', warehouseId: warehouseB.id, tenantId: TENANT, organizationId: ORG }
+
+    function createReassignmentEm() {
+      const em = createEm()
+      const assignment = {
+        id: 'assignment-1',
+        salesOrderId: 'order-1',
+        warehouse: warehouseA as { id: string },
+        notes: null as string | null,
+        organizationId: ORG,
+        tenantId: TENANT,
+        deletedAt: null as Date | null,
+      }
+      em.findOne.mockImplementation(async (entity: unknown, filters: { id?: string }) => {
+        if (entity === Warehouse) return [warehouseA, warehouseB].find((row) => row.id === filters.id) ?? null
+        if (entity === SalesOrderWarehouseAssignment) {
+          if ('id' in filters) return filters.id === assignment.id ? assignment : null
+          return assignment
+        }
+        return null
+      })
+      return { em, assignment }
+    }
+
+    function snapshotOf(assignment: ReturnType<typeof createReassignmentEm>['assignment'], warehouseId: string) {
+      return {
+        id: assignment.id,
+        salesOrderId: assignment.salesOrderId,
+        warehouseId,
+        notes: null,
+        organizationId: ORG,
+        tenantId: TENANT,
+      }
+    }
+
+    it('restores the previous warehouse from the log the command bus records', async () => {
+      const { em, assignment } = createReassignmentEm()
+      const ctx = createCtx(em)
+      const handler = commandRegistry.get('wms.sales-order.assign-warehouse')!
+
+      const prepared = (await handler.prepare!(input, ctx)) ?? {}
+      const result = await handler.execute(input, ctx)
+      const after = await handler.captureAfter!(input, result, ctx)
+      const log = await handler.buildLog!({ input, result, ctx, snapshots: { ...prepared, after } })
+      expect(assignment.warehouse.id).toBe(warehouseB.id)
+
+      await handler.undo!({ input, ctx, logEntry: { commandPayload: log?.payload } })
+
+      expect(assignment.warehouse.id).toBe(warehouseA.id)
+      expect(assignment.deletedAt).toBeNull()
+    })
+
+    it('restores the previous warehouse from a log recorded with the nested after snapshot', async () => {
+      const { em, assignment } = createReassignmentEm()
+      assignment.warehouse = warehouseB
+      const ctx = createCtx(em)
+      const handler = commandRegistry.get('wms.sales-order.assign-warehouse')!
+
+      await handler.undo!({
+        input,
+        ctx,
+        logEntry: {
+          commandPayload: {
+            undo: {
+              before: snapshotOf(assignment, warehouseA.id),
+              after: { after: snapshotOf(assignment, warehouseB.id) },
+            },
+          },
+        },
+      })
+
+      expect(assignment.warehouse.id).toBe(warehouseA.id)
+      expect(assignment.deletedAt).toBeNull()
+    })
   })
 })
