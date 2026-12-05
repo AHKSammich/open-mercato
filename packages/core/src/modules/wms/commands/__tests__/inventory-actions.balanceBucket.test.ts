@@ -274,6 +274,27 @@ describe('wms inventory balance bucket creation', () => {
     expect(source.quantityOnHand).toBe('6')
   })
 
+  it.each([
+    ['the same location id', LOCATION_ID],
+    ['the same location id in another letter case', LOCATION_ID.toUpperCase()],
+  ])('rejects a move whose destination is %s as the source without writing a movement', async (_label, toLocationId) => {
+    const calls: string[] = []
+    const em = createEm(calls)
+    const balance = buildBalance('balance-same', LOCATION_ID, '10')
+    mockLookups(calls, [balance, balance])
+
+    await expect(
+      commandRegistry.get('wms.inventory.move')!.execute!(
+        { ...moveInput(4), toLocationId },
+        createCtx(em) as never,
+      ),
+    ).rejects.toMatchObject({ status: 422, body: { error: 'invalid_location' } })
+
+    expect(calls).toEqual([])
+    expect(em.trx.create).not.toHaveBeenCalled()
+    expect(balance.quantityOnHand).toBe('10')
+  })
+
   it('moves a serial unit into a destination bucket that keeps that serial', async () => {
     const calls: string[] = []
     const em = createEm(calls)

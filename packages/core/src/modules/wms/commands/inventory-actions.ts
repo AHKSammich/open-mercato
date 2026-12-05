@@ -1900,6 +1900,9 @@ const moveInventoryCommand: CommandHandler<InventoryMoveInput, { movementId: str
     const input = inventoryMoveSchema.parse(rawInput ?? {})
     ensureTenantScope(ctx, input.tenantId)
     ensureOrganizationScope(ctx, input.organizationId)
+    if (input.fromLocationId.toLowerCase() === input.toLocationId.toLowerCase()) {
+      throw new CrudHttpError(422, { error: 'invalid_location' })
+    }
     const em = resolveEm(ctx)
     const result = await runInTransaction(em, async (trx) =>
       applyInventoryMoveInTransaction(trx, ctx, input),
