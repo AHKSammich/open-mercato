@@ -9,7 +9,7 @@ import { E } from '#generated/entities.ids.generated'
 import { InventoryBalance, InventoryReservation } from '../data/entities'
 import { emitWmsEvent } from '../events'
 import { loadExplicitWarehouseIdForOrder } from './salesOrderWarehouseAssignment'
-import { isBalanceLocationReservable } from './inventoryPolicy'
+import { isBalanceLocationReservable, isLotEligible } from './inventoryPolicy'
 import {
   resolvePrimaryWarehouseId,
   sortWarehouseAvailabilityForReservation,
@@ -224,7 +224,7 @@ async function loadBalances(
       organizationId: scope.organizationId,
       deletedAt: null,
     },
-    { populate: ['location'] },
+    { populate: ['location', 'lot'] },
     scope,
   )
 }
@@ -258,11 +258,13 @@ function buildWarehouseAvailability(
   balances: InventoryBalance[],
 ): Map<string, WarehouseAvailability[]> {
   const byVariant = new Map<string, Map<string, number>>()
+  const now = new Date()
   for (const balance of balances) {
     // Staging/dock are inbound holding locations — availability for sales
     // reservation must ignore them so ASN receive re-eval does not claim
     // stock that putaway still needs to move into storage.
     if (!isBalanceLocationReservable(balance)) continue
+    if (!isLotEligible(balance.lot, now)) continue
     const warehouseId = getWarehouseId(balance)
     if (!warehouseId) continue
     const available =
