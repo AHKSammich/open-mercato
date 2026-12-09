@@ -144,8 +144,9 @@ test.describe('TC-WMS-RESERVE-LOT-001: Sales order reservation automation skips 
         })
       }
 
-      orderId = await createSalesOrderFixture(request, adminToken)
-      await createOrderLineFixture(request, adminToken, orderId, {
+      const createdOrderId = await createSalesOrderFixture(request, adminToken)
+      orderId = createdOrderId
+      await createOrderLineFixture(request, adminToken, createdOrderId, {
         productId,
         productVariantId: variantId,
         quantity: 5,
@@ -155,7 +156,7 @@ test.describe('TC-WMS-RESERVE-LOT-001: Sales order reservation automation skips 
       const confirmedStatusId = await fetchConfirmedStatusId(request, superadminToken)
       const confirmResponse = await apiRequest(request, 'PUT', '/api/sales/orders', {
         token: adminToken,
-        data: { id: orderId, statusEntryId: confirmedStatusId },
+        data: { id: createdOrderId, statusEntryId: confirmedStatusId },
       })
       expect(confirmResponse.ok(), `Failed PUT /api/sales/orders confirm: ${confirmResponse.status()}`).toBeTruthy()
 
@@ -164,7 +165,7 @@ test.describe('TC-WMS-RESERVE-LOT-001: Sales order reservation automation skips 
           async () => {
             const reservations = await fetchReservations(request, adminToken, {
               sourceType: 'order',
-              sourceId: orderId!,
+              sourceId: createdOrderId,
               status: 'active',
             })
             return reservations.reduce((sum, item) => sum + toNumber(item.quantity), 0)
