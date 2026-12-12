@@ -1,5 +1,10 @@
 import { escapeLikePattern } from '@open-mercato/shared/lib/db/escapeLikePattern'
-import { buildInventoryListSearchOrFilters, buildReservationSearchOrFilters } from '../listSearch'
+import type { QueryEngine } from '@open-mercato/shared/lib/query/types'
+import {
+  buildInventoryListSearchOrFilters,
+  buildReservationSearchOrFilters,
+  resolveVariantIdsMatchingSearch,
+} from '../listSearch'
 
 function createCtx(queryImpl: jest.Mock) {
   return {
@@ -74,6 +79,77 @@ describe('buildInventoryListSearchOrFilters', () => {
       { reason_code: { $ilike: '%Glacier%' } },
       { warehouse_id: { $in: ['wh-1'] } },
       { catalog_variant_id: { $in: ['var-1'] } },
+    ])
+  })
+})
+
+describe('label search id resolution beyond one page', () => {
+  function pagedQuery(allIds: string[]) {
+    return jest.fn(async (_entityId: string, opts: Parameters<QueryEngine['query']>[1]) => {
+      const page = opts?.page?.page ?? 1
+      const pageSize = opts?.page?.pageSize ?? 20
+      const start = (page - 1) * pageSize
+      return { items: allIds.slice(start, start + pageSize).map((id) => ({ id })), total: allIds.length }
+    })
+  }
+
+  function idRange(prefix: string, count: number) {
+    return Array.from({ length: count }, (_, index) => `${prefix}-${index + 1}`)
+  }
+
+  it('returns every matching variant id across pages with a stable id sort and full scope', async () => {
+    const allIds = idRange('var', 2500)
+    const query = pagedQuery(allIds)
+
+    const ids = await resolveVariantIdsMatchingSearch(createCtx(query), '%shared%')
+
+    expect(ids).toEqual(allIds)
+    expect(query).toHaveBeenCalledTimes(3)
+    query.mock.calls.forEach(([entityId, opts], index) => {
+      expect(entityId).toBe('catalog:catalog_product_variant')
+      expect(opts).toMatchObject({
+        tenantId: 'tenant-1',
+        organizationId: 'org-1',
+        organizationIds: ['org-1'],
+        fields: ['id'],
+        sort: [{ field: 'id', dir: 'asc' }],
+        page: { page: index + 1, pageSize: 1000 },
+      })
+    })
+  })
+
+  it('stops after an empty page when the matches fill whole pages exactly', async () => {
+    const allIds = idRange('var', 1000)
+    const query = pagedQuery(allIds)
+
+    const ids = await resolveVariantIdsMatchingSearch(createCtx(query), '%shared%')
+
+    expect(ids).toEqual(allIds)
+    expect(query).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the collected ids once the page cap is reached', async () => {
+    const allIds = idRange('var', 6000)
+    const query = pagedQuery(allIds)
+
+    const ids = await resolveVariantIdsMatchingSearch(createCtx(query), '%shared%')
+
+    expect(ids).toEqual(allIds.slice(0, 5000))
+    expect(query).toHaveBeenCalledTimes(5)
+  })
+
+  it('keeps warehouses past the first 100 matches in the list search filter', async () => {
+    const warehouseIds = idRange('wh', 120)
+    const warehouseQuery = pagedQuery(warehouseIds)
+    const query = jest.fn(async (entityId: string, opts: Parameters<QueryEngine['query']>[1]) =>
+      entityId === 'wms:warehouse' ? warehouseQuery(entityId, opts) : { items: [] },
+    )
+
+    const orFilters = await buildInventoryListSearchOrFilters(createCtx(query), 'Branch', (value) => value)
+
+    expect(orFilters).toEqual([
+      { serial_number: { $ilike: '%Branch%' } },
+      { warehouse_id: { $in: warehouseIds } },
     ])
   })
 })
