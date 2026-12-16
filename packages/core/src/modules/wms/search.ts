@@ -158,6 +158,7 @@ export const searchConfig: SearchModuleConfig = {
       resolveUrl: async () => WMS_CONFIG_URL,
       fieldPolicy: {
         searchable: ['name', 'code', 'city', 'country', 'timezone'],
+        literalSearchFields: ['code'],
       },
     },
     {
@@ -321,6 +322,27 @@ export const searchConfig: SearchModuleConfig = {
           'assigned_to',
         ],
       },
+    },
+    // Policy-only entries (#10094): the inventory list search matches the typed text anywhere in
+    // these identifiers, the same way sales order numbers do, instead of through the word-prefix
+    // search tokens. Not enabled, so global search does not start indexing these rows.
+    {
+      entityId: E.wms.inventory_balance,
+      aclFeatures: ['wms.view'],
+      enabled: false,
+      fieldPolicy: { literalSearchFields: ['serial_number'] },
+    },
+    {
+      entityId: E.wms.inventory_movement,
+      aclFeatures: ['wms.view'],
+      enabled: false,
+      fieldPolicy: { literalSearchFields: ['serial_number', 'reason_code'] },
+    },
+    {
+      entityId: E.wms.inventory_reservation,
+      aclFeatures: ['wms.view'],
+      enabled: false,
+      fieldPolicy: { literalSearchFields: ['serial_number'] },
     },
   ],
 }
