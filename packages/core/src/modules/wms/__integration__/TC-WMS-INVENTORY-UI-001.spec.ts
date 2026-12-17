@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { apiRequest, getAuthToken } from '@open-mercato/core/helpers/integration/api'
 import { login } from '@open-mercato/core/helpers/integration/auth'
 import { createMinimalRoleUser } from '@open-mercato/core/helpers/integration/scopedActorFixtures'
-import { readJsonSafe } from '@open-mercato/shared/lib/http/readJsonSafe'
+import { readJsonSafe as readJsonSafeText } from '@open-mercato/shared/lib/http/readJsonSafe'
 import {
   createProductFixture,
   createVariantFixture,
@@ -336,7 +336,7 @@ test.describe('TC-WMS-INVENTORY-UI-001: Inventory console mutations', () => {
       await cycleDialog.getByRole('button', { name: 'Commit & count next' }).click()
       const refused = await staleResponse
       expect(refused.status()).toBe(409)
-      expect(await readJsonSafe(await refused.text())).toMatchObject({
+      expect(await readJsonSafeText(await refused.text())).toMatchObject({
         error: 'stale_balance',
         currentOnHand: String(baselineQty + interveningQty),
       })
@@ -368,7 +368,7 @@ test.describe('TC-WMS-INVENTORY-UI-001: Inventory console mutations', () => {
       const replay = await postAction(request, actor.token, '/api/wms/inventory/cycle-count',
         committed.request().postDataJSON() as Record<string, unknown>,
       )
-      expect(replay).toEqual(await readJsonSafe(await committed.text()))
+      expect(replay).toEqual(await readJsonSafeText(await committed.text()))
       await expect(page.getByText(/Cycle count posted/i).first()).toBeVisible({ timeout: 10_000 })
       // After committing, the wizard resets to step 2 (multi-line mode); close it via "Finish session"
       await cycleDialog.getByRole('button', { name: /Finish session/i }).click()

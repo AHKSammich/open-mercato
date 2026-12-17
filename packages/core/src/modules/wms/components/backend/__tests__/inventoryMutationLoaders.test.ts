@@ -263,6 +263,27 @@ describe('fetchCycleCountOnHand', () => {
       candidateLotIds: ['lot-a'],
     })
   })
+
+  it('reads the on-hand of the serial being reviewed', async () => {
+    mockApiCall.mockResolvedValue({
+      ok: true,
+      result: { items: [{ lot_id: null, serial_number: 'SN-2', quantity_on_hand: '1' }] },
+    } as Awaited<ReturnType<typeof apiCall>>)
+
+    await expect(fetchCycleCountOnHand({ ...scope, serialNumber: 'SN-2' })).resolves.toBe('1')
+  })
+
+  it('requires the lot when the reviewed serial is already stored in one', async () => {
+    mockApiCall.mockResolvedValue({
+      ok: true,
+      result: { items: [{ lot_id: 'lot-a', serial_number: 'SN-2', quantity_on_hand: '1' }] },
+    } as Awaited<ReturnType<typeof apiCall>>)
+
+    await expect(fetchCycleCountOnHand({ ...scope, serialNumber: 'SN-2' })).rejects.toMatchObject({
+      code: 'LOT_REQUIRED',
+      candidateLotIds: ['lot-a'],
+    })
+  })
 })
 
 describe('fetchBalanceAvailable', () => {

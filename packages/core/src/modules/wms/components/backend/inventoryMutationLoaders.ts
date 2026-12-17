@@ -1094,45 +1094,56 @@ async function loadBalanceOnHandRows(input: BalanceOnHandScope, page = 1, pageSi
   return call.result?.items ?? []
 }
 
+function selectSerialBalanceRow(
+  items: InventoryBalanceLookupRow[],
+  lotId?: string | null,
+): InventoryBalanceLookupRow | null {
+  const normalizedLotId = normalizeBalanceLotId(lotId)
+  if (normalizedLotId) {
+    return items.find((item) => normalizeBalanceLotId(item.lot_id) === normalizedLotId) ?? null
+  }
+  const lotIds = [
+    ...new Set(
+      items
+        .map((item) => normalizeBalanceLotId(item.lot_id))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  if (lotIds.length > 0) {
+    throw new BalanceLookupError('Serial is stored in a lot; specify that lot.', 'LOT_REQUIRED', lotIds)
+  }
+  return items[0] ?? null
+}
+
 export async function fetchBalanceOnHand(input: BalanceOnHandScope): Promise<number> {
   const items = await loadBalanceOnHandRows(input)
   const normalizedSerial = input.serialNumber?.trim()
-  let row: InventoryBalanceLookupRow | null
-  if (normalizedSerial) {
-    const normalizedLotId = normalizeBalanceLotId(input.lotId)
-    if (normalizedLotId) {
-      row = items.find((item) => normalizeBalanceLotId(item.lot_id) === normalizedLotId) ?? null
-    } else {
-      const lotIds = [
-        ...new Set(
-          items
-            .map((item) => normalizeBalanceLotId(item.lot_id))
-            .filter((id): id is string => Boolean(id)),
-        ),
-      ]
-      if (lotIds.length > 0) {
-        throw new BalanceLookupError(
-          'Serial is stored in a lot; specify that lot.',
-          'LOT_REQUIRED',
-          lotIds,
-        )
-      }
-      row = items[0] ?? null
-    }
-  } else {
-    row = selectBalanceLookupRow(items, input.lotId)
-  }
+  const row = normalizedSerial
+    ? selectSerialBalanceRow(items, input.lotId)
+    : selectBalanceLookupRow(items, input.lotId)
   const onHand = Number(row?.quantity_on_hand ?? 0)
   return Number.isFinite(onHand) ? onHand : 0
 }
 
 export async function fetchCycleCountOnHand(input: BalanceOnHandScope): Promise<string> {
   const lotId = normalizeBalanceLotId(input.lotId)
+  const serialNumber = input.serialNumber?.trim()
   const candidateLotIds = new Set<string>()
   const pageSize = 100
   for (let page = 1; ; page += 1) {
     const items = await loadBalanceOnHandRows(input, page, pageSize)
     if (page === 1 && items.length === 0) return '0'
+
+    if (serialNumber) {
+      const row = selectSerialBalanceRow(items, input.lotId)
+      if (row) {
+        const onHand = decimalStringSchema.safeParse(row.quantity_on_hand)
+        if (onHand.success) return onHand.data
+        throw new BalanceLookupError()
+      }
+      if (items.length < pageSize) break
+      continue
+    }
 
     const exactRows = items.filter((row) => row.serial_number == null && normalizeBalanceLotId(row.lot_id) === lotId)
     if (exactRows.length > 0) {

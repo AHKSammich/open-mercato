@@ -7,7 +7,7 @@ import { apiCall } from '@open-mercato/ui/backend/utils/apiCall'
 import { CycleCountWizardDialog } from '../CycleCountWizardDialog'
 import {
   buildCycleCountScopeQueue,
-  fetchBalanceOnHand,
+  fetchCycleCountOnHand,
   loadInventoryProfileForVariant,
 } from '../inventoryMutationLoaders'
 
@@ -85,7 +85,7 @@ jest.mock('../inventoryMutationLoaders', () => {
     resolveLotLabel: jest.fn(async () => null),
     resolveAssigneeLabel: jest.fn(async () => null),
     fetchCycleCountScopeEstimate: jest.fn(async () => ({ expectedSkus: 1, binCount: 1 })),
-    fetchBalanceOnHand: jest.fn(async () => 0),
+    fetchCycleCountOnHand: jest.fn(async () => '0'),
     buildCycleCountScopeQueue: jest.fn(async () => []),
   }
 })
@@ -142,8 +142,8 @@ async function postedPayload(): Promise<Record<string, unknown>> {
   return JSON.parse(init.body) as Record<string, unknown>
 }
 
-function balanceLookups(): Array<Parameters<typeof fetchBalanceOnHand>[0]> {
-  return (fetchBalanceOnHand as jest.Mock).mock.calls.map(([input]) => input as Parameters<typeof fetchBalanceOnHand>[0])
+function balanceLookups(): Array<Parameters<typeof fetchCycleCountOnHand>[0]> {
+  return (fetchCycleCountOnHand as jest.Mock).mock.calls.map(([input]) => input as Parameters<typeof fetchCycleCountOnHand>[0])
 }
 
 describe('CycleCountWizardDialog serial number (issue #11339)', () => {
@@ -155,7 +155,7 @@ describe('CycleCountWizardDialog serial number (issue #11339)', () => {
       response: { ok: true, status: 200 },
     })
     ;(loadInventoryProfileForVariant as jest.Mock).mockResolvedValue({ track_lot: false, track_serial: true })
-    ;(fetchBalanceOnHand as jest.Mock).mockResolvedValue(1)
+    ;(fetchCycleCountOnHand as jest.Mock).mockResolvedValue('1')
     ;(buildCycleCountScopeQueue as jest.Mock).mockResolvedValue([])
   })
 
