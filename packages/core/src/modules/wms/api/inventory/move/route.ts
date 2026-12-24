@@ -45,7 +45,7 @@ export const openApi: OpenApiRouteDoc = {
         { status: 400, description: 'Validation failed', schema: errorSchema },
         { status: 401, description: 'Unauthorized', schema: errorSchema },
         { status: 409, description: 'Insufficient stock', schema: errorSchema },
-        { status: 422, description: 'Invalid or inactive location', schema: errorSchema },
+        { status: 422, description: 'Invalid or inactive location, or a serial number left at a quantity other than 0 or 1 (invalid_serial_quantity)', schema: errorSchema },
       ],
     },
   },

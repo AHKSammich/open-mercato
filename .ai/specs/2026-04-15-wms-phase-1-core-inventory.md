@@ -518,6 +518,7 @@ UI patterns:
 - `DELETE /api/wms/locations` and the undo of a location create can return `409 location_has_children` or `409 location_moved`, and `PUT /api/wms/locations` can return `409 location_moved` (added 2026-12-12); existing orphaned child pointers are not repaired.
 - `DELETE /api/wms/locations` and the undo of a location create can also return `409 location_has_stock`; `PUT /api/wms/locations` can return `409 location_has_children`, `409 location_has_stock`, `422 location_parent_warehouse_mismatch`, or `422 location_parent_cycle`; undo of a location update or archive re-roots the location instead of closing a loop (added 2026-12-16); pre-existing loops or archived stocked locations are not repaired.
 - `POST /api/wms/inventory/receive`, `/move`, `/adjust` and `/cycle-count` return `422 inactive_location` when the write would add stock to an inactive location (added 2026-12-16); stock already in such a location can still be moved out or adjusted down.
+- `POST /api/wms/inventory/receive`, `/move`, `/adjust` and `/cycle-count` return `422 invalid_serial_quantity` when a serial number is supplied and the write would leave that serial's balance bucket at anything other than 0 or 1 (added 2026-12-24); existing over-quantity serial buckets are not repaired but can be adjusted or counted straight to 0 or 1.
 - If current product forms already show placeholder inventory flags, WMS becomes the owner of the data behind those flags via injected UI and command-backed APIs rather than direct catalog schema mutation.
 
 ## Implementation Plan
@@ -713,6 +714,10 @@ None.
 - **Fully compliant**: Approved — ready for implementation
 
 ## Changelog
+
+### 2026-12-24
+
+- A balance bucket keyed by a serial number could be adjusted, received, moved or counted to any quantity, so one serial could hold several units. Adjust, receive, move and cycle count now refuse with `422 invalid_serial_quantity` when the bucket would end at anything other than 0 or 1; replays of movements recorded earlier still return them, and the CSV import preview flags the same rows. Coverage: `inventory-actions.trackingEnforcement.test.ts`, `inventoryTrackingValidation.test.ts`, `inventoryImportService.test.ts`, `TC-WMS-SERIAL-QTY-001`.
 
 ### 2026-12-18
 

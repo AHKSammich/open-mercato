@@ -53,7 +53,7 @@ export const openApi: OpenApiRouteDoc = {
         },
         {
           status: 422,
-          description: 'Invalid or inactive location, invalid catalog variant or lot, or lot/serial required for a tracked variant (invalid_location, catalog_variant_not_found, invalid_lot, lot_required, serial_required)',
+          description: 'Invalid or inactive location, invalid catalog variant or lot, or lot/serial required for a tracked variant, or a serial number left at a quantity other than 0 or 1 (invalid_location, catalog_variant_not_found, invalid_lot, lot_required, serial_required, invalid_serial_quantity)',
           schema: errorSchema,
         },
       ],

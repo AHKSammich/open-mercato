@@ -1332,6 +1332,8 @@ export async function applyInventoryMoveInTransaction(
     }
   }
   assertLocationAcceptsStock(targetLocation)
+  assertSerialBucketQuantity(input.serialNumber, toNumber(sourceBalance.quantityOnHand) - input.quantity)
+  assertSerialBucketQuantity(input.serialNumber, toNumber(targetBalance.quantityOnHand) + input.quantity)
   // Persist movement before mutating balances so unique-constraint replay cannot
   // leave skewed source/target on-hand and still report a fresh write.
   const { movement, idempotentReplay } = await persistMovementWithIdempotency(trx, scope, movementInput)
@@ -1354,8 +1356,6 @@ export async function applyInventoryMoveInTransaction(
   if (getAvailableQuantity(sourceBalance) < input.quantity - 0.000001) {
     throw new CrudHttpError(409, { error: 'insufficient_stock' })
   }
-  assertSerialBucketQuantity(input.serialNumber, toNumber(sourceBalance.quantityOnHand) - input.quantity)
-  assertSerialBucketQuantity(input.serialNumber, toNumber(targetBalance.quantityOnHand) + input.quantity)
   setNumeric(
     sourceBalance as unknown as Record<string, unknown>,
     'quantityOnHand',
