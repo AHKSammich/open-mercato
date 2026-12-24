@@ -121,7 +121,7 @@ async function withSerialTrackedVariant(
 }
 
 test.describe('TC-WMS-SERIAL-QTY-001: a serial number holds at most one unit per location', () => {
-  test('adjust, receive and cycle count refuse to put more than one unit on a serial', async ({ request }) => {
+  test('adjust, receive and cycle count refuse to put more than one unit on a serial, and the single unit still moves', async ({ request }) => {
     await withSerialTrackedVariant(request, async (fixture) => {
       const bucket = {
         tenantId: fixture.scope.tenantId,
@@ -163,6 +163,8 @@ test.describe('TC-WMS-SERIAL-QTY-001: a serial number holds at most one unit per
         reason: 'relocate',
       })
       expect(moved.ok(), `move of the single unit failed: ${moved.status()}`).toBeTruthy()
+      const atSource = await fetchBalancesAtLocation(request, fixture.token, fixture.locationId)
+      expect(atSource.map((row) => toNumber(row.quantity_on_hand))).toEqual([0])
       const atTarget = await fetchBalancesAtLocation(request, fixture.token, fixture.secondLocationId)
       expect(atTarget.map((row) => toNumber(row.quantity_on_hand))).toEqual([1])
     })

@@ -585,15 +585,6 @@ export async function validateInventoryImport(
       }
     }
 
-    const serialQuantityError = Math.abs(delta) < 0.000001
-      ? null
-      : resolveSerialBucketQuantityError(serialNumber, currentOnHand + delta)
-    if (serialQuantityError) {
-      errors.push(serialQuantityError)
-      rows.push({ rowNumber, status: 'error', errors, warnings, input: raw })
-      continue
-    }
-
     if (Math.abs(delta) < 0.000001) {
       rows.push({
         rowNumber,
@@ -617,6 +608,13 @@ export async function validateInventoryImport(
           delta: 0,
         },
       })
+      continue
+    }
+
+    const serialQuantityError = resolveSerialBucketQuantityError(serialNumber, currentOnHand + delta)
+    if (serialQuantityError) {
+      errors.push(serialQuantityError)
+      rows.push({ rowNumber, status: 'error', errors, warnings, input: raw })
       continue
     }
 

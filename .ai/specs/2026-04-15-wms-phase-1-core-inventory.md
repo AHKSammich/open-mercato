@@ -361,13 +361,13 @@ All list routes:
 - `POST /api/wms/inventory/adjust`
 - Request: `{ "warehouseId": "uuid", "locationId": "uuid", "catalogVariantId": "uuid", "delta": "-2", "reason": "damage" }`
 - Response: `{ "ok": true, "movementId": "uuid" }`
-- Errors: `409 insufficient_stock`, `422 invalid_location`, `422 inactive_location` when a positive `delta` targets a location with `isActive: false`, `422 lot_required` / `serial_required`
+- Errors: `409 insufficient_stock`, `422 invalid_location`, `422 inactive_location` when a positive `delta` targets a location with `isActive: false`, `422 lot_required` / `serial_required`, `422 invalid_serial_quantity` when a serial bucket would end at anything other than 0 or 1
 
 #### Move inventory
 - `POST /api/wms/inventory/move`
 - Request: `{ "warehouseId": "uuid", "fromLocationId": "uuid", "toLocationId": "uuid", "catalogVariantId": "uuid", "lotId": "uuid", "quantity": "5", "reason": "replenishment" }`
 - Response: `{ "ok": true, "movementId": "uuid" }`
-- Errors: `409 insufficient_stock`, `422 invalid_location`, `422 inactive_location` when `toLocationId` is inactive (an inactive source can still be drained)
+- Errors: `409 insufficient_stock`, `422 invalid_location`, `422 inactive_location` when `toLocationId` is inactive (an inactive source can still be drained), `422 invalid_serial_quantity` as for adjust
 
 #### Cycle count
 - `POST /api/wms/inventory/cycle-count`
@@ -375,7 +375,7 @@ All list routes:
 - Optional `expectedOnHand` accepts a quantity as a number or numeric string. It must match the on-hand in the tenant's warehouse, location, variant, lot, and serial bucket. The warehouse and location must belong to the requested organization. Legacy balances stamped with another organization in the same tenant remain addressable through their warehouse. The command checks this inside the transaction after acquiring the balance lock or the bucket creation lock and before making any writes. A missing bucket has an on-hand of zero.
 - Response: `{ "ok": true, "adjustmentDelta": "1" }`
 - Errors: `409 stale_balance` when `expectedOnHand` differs from the locked on-hand. The response supplies the locked quantity in `currentOnHand` for the next review. The balance and movement ledger stay unchanged. A retry of an already posted adjustment returns its existing movement without changing the balance.
-- Errors: `409 insufficient_stock` (body adds `countedQuantity`, `committedQuantity`) when a negative variance would drop on-hand below the bucket's `quantity_reserved + quantity_allocated`; the same availability bound as a negative `adjust`. Release the affected reservations first, then recount. Positive variances are never blocked by availability; on an inactive location they are refused with `422 inactive_location`, because they add stock there like a positive `adjust`. `422 lot_required` / `serial_required` as for adjust.
+- Errors: `409 insufficient_stock` (body adds `countedQuantity`, `committedQuantity`) when a negative variance would drop on-hand below the bucket's `quantity_reserved + quantity_allocated`; the same availability bound as a negative `adjust`. Release the affected reservations first, then recount. Positive variances are never blocked by availability; on an inactive location they are refused with `422 inactive_location`, because they add stock there like a positive `adjust`. `422 lot_required` / `serial_required` / `invalid_serial_quantity` as for adjust.
 
 ### Inventory Strategy Rules
 
