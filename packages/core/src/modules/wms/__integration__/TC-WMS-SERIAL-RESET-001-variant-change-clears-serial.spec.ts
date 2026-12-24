@@ -7,14 +7,11 @@ import {
   createVariantFixture,
   deleteCatalogProductIfExists,
 } from '@open-mercato/core/helpers/integration/catalogFixtures'
-import { getTokenScope } from '@open-mercato/core/helpers/integration/generalFixtures'
-import { ensureRoleFeatures } from './helpers/wmsFixtures'
 import {
   ensureEnglishLocale,
   fillCombobox,
   inventoryOperationsSection,
   waitForInventoryMutationScope,
-  WMS_INVENTORY_MUTATION_FEATURES,
 } from './helpers/wmsUi'
 
 export const integrationMeta = {
@@ -54,19 +51,9 @@ test.describe('TC-WMS-SERIAL-RESET-001 stock dialogs drop the serial number when
     test.slow()
 
     const adminToken = await getAuthToken(request, 'admin')
-    const superadminToken = await getAuthToken(request, 'superadmin')
-    const scope = getTokenScope(adminToken)
     const suffix = randomUUID().slice(0, 8)
     const firstSku = `TCSRA-${suffix}`
     const secondSku = `TCSRB-${suffix}`
-
-    const restoreAdminAcl = await ensureRoleFeatures(
-      request,
-      superadminToken,
-      scope.tenantId,
-      'admin',
-      [...WMS_INVENTORY_MUTATION_FEATURES],
-    )
 
     let productId: string | null = null
 
@@ -104,7 +91,6 @@ test.describe('TC-WMS-SERIAL-RESET-001 stock dialogs drop the serial number when
       await expectSerialClearedOnVariantChange(page, receiveDialog, firstSku, secondSku, `SN-RCV-${suffix}`)
     } finally {
       await deleteCatalogProductIfExists(request, adminToken, productId)
-      await restoreAdminAcl()
     }
   })
 })
