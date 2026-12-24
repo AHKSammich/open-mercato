@@ -12,8 +12,8 @@ import {
   getTokenScope,
   readJsonSafe,
 } from '@open-mercato/core/helpers/integration/generalFixtures'
-import { createCrudFixture, ensureRoleFeatures, fetchBalance, postAction, toNumber } from './helpers/wmsFixtures'
-import { fillCombobox, waitForInventoryMutationScope, WMS_INVENTORY_MUTATION_FEATURES } from './helpers/wmsUi'
+import { createCrudFixture, ensureRoleFeatures, fetchBalance, fetchBalancesAtLocation, postAction, toNumber } from './helpers/wmsFixtures'
+import { ensureEnglishLocale, fillCombobox, waitForInventoryMutationScope, WMS_INVENTORY_MUTATION_FEATURES } from './helpers/wmsUi'
 
 export const integrationMeta = {
   dependsOnModules: ['wms', 'catalog'],
@@ -22,12 +22,12 @@ export const integrationMeta = {
 type SerialFixture = {
   token: string
   scope: ReturnType<typeof getTokenScope>
-  suffix: string
   serialNumber: string
   warehouseId: string
   warehouseName: string
   locationId: string
   locationCode: string
+  secondLocationId: string
   variantId: string
   variantSku: string
 }
@@ -49,6 +49,7 @@ async function withSerialTrackedVariant(
   let productId: string | null = null
   let warehouseId: string | null = null
   let locationId: string | null = null
+  let secondLocationId: string | null = null
   let profileId: string | null = null
   let variantId: string | null = null
   try {
@@ -70,6 +71,13 @@ async function withSerialTrackedVariant(
       type: 'bin',
       isActive: true,
     })
+    secondLocationId = await createCrudFixture(request, token, '/api/wms/locations', {
+      ...owned,
+      warehouseId,
+      code: `SQ-BIN2-${suffix}`,
+      type: 'bin',
+      isActive: true,
+    })
     profileId = await createCrudFixture(request, token, '/api/wms/inventory-profiles', {
       ...owned,
       catalogProductId: productId,
@@ -78,31 +86,37 @@ async function withSerialTrackedVariant(
       defaultStrategy: 'fifo',
       trackSerial: true,
     })
-    await run({ token, scope, suffix, serialNumber, warehouseId, warehouseName, locationId, locationCode, variantId, variantSku })
+    await run({ token, scope, serialNumber, warehouseId, warehouseName, locationId, locationCode, secondLocationId, variantId, variantSku })
   } finally {
-    if (warehouseId && variantId) {
-      const balance = await fetchBalance(request, token, warehouseId, variantId).catch(() => null)
-      const onHand = toNumber(balance?.quantity_on_hand)
-      if (onHand > 0) {
-        await postAction(request, token, '/api/wms/inventory/adjust', {
-          ...owned,
-          warehouseId,
-          locationId,
-          catalogVariantId: variantId,
-          serialNumber,
-          delta: -onHand,
-          reason: 'cleanup',
-          referenceType: 'manual',
-          referenceId: randomUUID(),
-          performedBy: scope.userId,
-        }).catch(() => undefined)
+    try {
+      for (const stockLocationId of [locationId, secondLocationId]) {
+        if (!warehouseId || !variantId || !stockLocationId) continue
+        const balances = await fetchBalancesAtLocation(request, token, stockLocationId)
+        for (const balance of balances.filter((row) => row.catalog_variant_id === variantId)) {
+          const onHand = toNumber(balance.quantity_on_hand)
+          if (onHand <= 0) continue
+          await postAction(request, token, '/api/wms/inventory/adjust', {
+            ...owned,
+            warehouseId,
+            locationId: stockLocationId,
+            catalogVariantId: variantId,
+            serialNumber,
+            delta: -onHand,
+            reason: 'cleanup',
+            referenceType: 'manual',
+            referenceId: randomUUID(),
+            performedBy: scope.userId,
+          })
+        }
       }
+    } finally {
+      await deleteGeneralEntityIfExists(request, token, '/api/wms/inventory-profiles', profileId)
+      await deleteGeneralEntityIfExists(request, token, '/api/wms/locations', secondLocationId)
+      await deleteGeneralEntityIfExists(request, token, '/api/wms/locations', locationId)
+      await deleteGeneralEntityIfExists(request, token, '/api/wms/warehouses', warehouseId)
+      await deleteCatalogProductIfExists(request, token, productId)
+      await restoreAdminAcl()
     }
-    await deleteGeneralEntityIfExists(request, token, '/api/wms/inventory-profiles', profileId)
-    await deleteGeneralEntityIfExists(request, token, '/api/wms/locations', locationId)
-    await deleteGeneralEntityIfExists(request, token, '/api/wms/warehouses', warehouseId)
-    await deleteCatalogProductIfExists(request, token, productId)
-    await restoreAdminAcl()
   }
 }
 
@@ -141,6 +155,16 @@ test.describe('TC-WMS-SERIAL-QTY-001: a serial number holds at most one unit per
         await post('/api/wms/inventory/cycle-count', { countedQuantity: 3, autoAdjust: true, reason: 'cycle count' }),
       )
       expect(await onHand()).toBe(1)
+
+      const moved = await post('/api/wms/inventory/move', {
+        fromLocationId: fixture.locationId,
+        toLocationId: fixture.secondLocationId,
+        quantity: 1,
+        reason: 'relocate',
+      })
+      expect(moved.ok(), `move of the single unit failed: ${moved.status()}`).toBeTruthy()
+      const atTarget = await fetchBalancesAtLocation(request, fixture.token, fixture.secondLocationId)
+      expect(atTarget.map((row) => toNumber(row.quantity_on_hand))).toEqual([1])
     })
   })
 
@@ -151,6 +175,7 @@ test.describe('TC-WMS-SERIAL-QTY-001: a serial number holds at most one unit per
     test.slow()
     await withSerialTrackedVariant(request, async (fixture) => {
       await login(page, 'admin')
+      await ensureEnglishLocale(page)
       await page.goto('/backend/wms/inventory')
       await waitForInventoryMutationScope(page)
 

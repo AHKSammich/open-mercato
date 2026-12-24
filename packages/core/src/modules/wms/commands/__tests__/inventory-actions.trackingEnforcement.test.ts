@@ -256,6 +256,7 @@ describe('wms inventory mutations keep a serial bucket at 0 or 1 unit', () => {
   beforeEach(() => {
     findOneWithDecryption.mockReset()
     findWithDecryption.mockReset()
+    findWithDecryption.mockResolvedValue([])
   })
 
   it.each([
@@ -280,13 +281,35 @@ describe('wms inventory mutations keep a serial bucket at 0 or 1 unit', () => {
     ['adjust out the unit', adjust, { ...serial, delta: -1 }, serialBucket('1'), '0'],
     ['cycle count of 1', cycleCount, { ...serial, countedQuantity: 1 }, null, '1'],
     ['cycle count an over-quantity bucket down to 1', cycleCount, { ...serial, countedQuantity: 1 }, serialBucket('5'), '1'],
+    ['receive a single unit', receive, { quantity: 1 }, null, '1'],
   ])('%s still succeeds', async (_label, target, overrides, existing, expected) => {
     const em = createEm()
     mockLookups(serialTracked, existing)
 
-    await run(target, overrides, em)
+    await commandRegistry.get(target.command)!.execute({ ...target.input, ...overrides }, createCtx(em) as never)
     const written = existing ?? writtenBalances(em)[0]
     expect(String(written.quantityOnHand)).toBe(expected)
+  })
+
+  it('move of the single unit to an empty location still succeeds', async () => {
+    const em = createEm()
+    const source = serialBucket('1')
+    mockLookups(serialTracked, source, null)
+
+    await commandRegistry.get(move.command)!.execute(move.input, createCtx(em) as never)
+    expect(String(source.quantityOnHand)).toBe('0')
+    expect(writtenBalances(em).map((bucket) => String(bucket.quantityOnHand))).toEqual(['1'])
+  })
+
+  it('move from an emptied serial bucket still answers 409 insufficient_stock', async () => {
+    const em = createEm()
+    const source = serialBucket('0')
+    mockLookups(serialTracked, source, null)
+
+    await expect(
+      commandRegistry.get(move.command)!.execute(move.input, createCtx(em) as never),
+    ).rejects.toMatchObject({ status: 409, body: { error: 'insufficient_stock' } })
+    expect(source.quantityOnHand).toBe('0')
   })
 
   it.each([
