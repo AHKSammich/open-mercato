@@ -453,6 +453,7 @@ export function ReceiveInventoryDialog({
                     patchForm({
                       catalogVariantId: next.trim(),
                       lotNumber: '',
+                      serialNumber: '',
                     })
                   }}
                   loadSuggestions={async (query) => {

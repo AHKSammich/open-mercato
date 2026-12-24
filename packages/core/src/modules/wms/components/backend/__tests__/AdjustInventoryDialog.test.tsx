@@ -136,3 +136,34 @@ describe('AdjustInventoryDialog reason validation', () => {
     expect(mockRunMutation).not.toHaveBeenCalled()
   })
 })
+
+describe('AdjustInventoryDialog variant change', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('clears the lot and serial number entered for the previous variant', () => {
+    render(
+      <AdjustInventoryDialog
+        open
+        onOpenChange={jest.fn()}
+        access={buildAccess()}
+        initialCatalogVariantId="11111111-1111-4111-8111-111111111111"
+        initialWarehouseId="22222222-2222-4222-8222-222222222222"
+        initialLocationId="33333333-3333-4333-8333-333333333333"
+      />,
+    )
+
+    const lotInput = screen.getByPlaceholderText('Select lot (optional)') as HTMLInputElement
+    const serialInput = screen.getByPlaceholderText('Optional — for serial-tracked variants') as HTMLInputElement
+    fireEvent.change(lotInput, { target: { value: 'LOT-PREVIOUS' } })
+    fireEvent.change(serialInput, { target: { value: 'SN-PREVIOUS' } })
+
+    fireEvent.change(screen.getByPlaceholderText('Search variant or SKU'), {
+      target: { value: '99999999-9999-4999-8999-999999999999' },
+    })
+
+    expect(lotInput.value).toBe('')
+    expect(serialInput.value).toBe('')
+  })
+})

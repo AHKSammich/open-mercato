@@ -222,4 +222,27 @@ describe('ReceiveInventoryDialog', () => {
 
     expect(mockLoadLocationOptions).toHaveBeenCalledWith('wh-uuid-1', 'BIN', { activeOnly: true })
   })
+
+  it('clears the lot and serial number entered for the previous variant', () => {
+    render(
+      <ReceiveInventoryDialog
+        open
+        onOpenChange={jest.fn()}
+        access={buildAccess()}
+        initialCatalogVariantId="11111111-1111-4111-8111-111111111111"
+      />,
+    )
+
+    const lotInput = screen.getByPlaceholderText('Select or create lot (optional)') as HTMLInputElement
+    const serialInput = screen.getByPlaceholderText('Optional — for serial-tracked variants') as HTMLInputElement
+    fireEvent.change(lotInput, { target: { value: 'LOT-PREVIOUS' } })
+    fireEvent.change(serialInput, { target: { value: 'SN-PREVIOUS' } })
+
+    fireEvent.change(screen.getByPlaceholderText('Search variant or SKU'), {
+      target: { value: '99999999-9999-4999-8999-999999999999' },
+    })
+
+    expect(lotInput.value).toBe('')
+    expect(serialInput.value).toBe('')
+  })
 })
