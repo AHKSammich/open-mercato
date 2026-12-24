@@ -95,7 +95,7 @@ test.describe('TC-WMS-SERIAL-RESET-001 stock dialogs drop the serial number when
       const adjustDialog = page.getByRole('dialog').filter({ hasText: /Adjust inventory/i }).first()
       await expect(adjustDialog).toBeVisible()
       await expectSerialClearedOnVariantChange(page, adjustDialog, firstSku, secondSku, `SN-ADJ-${suffix}`)
-      await page.keyboard.press('Escape')
+      await adjustDialog.getByRole('button', { name: 'Cancel' }).click()
       await expect(adjustDialog).toHaveCount(0)
 
       await inventoryOperationsSection(page).getByRole('button', { name: 'Receive' }).click()
