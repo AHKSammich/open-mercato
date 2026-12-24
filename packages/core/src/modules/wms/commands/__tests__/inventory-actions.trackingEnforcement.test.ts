@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 import { commandRegistry } from '@open-mercato/shared/lib/commands/registry'
-import { InventoryBalance, InventoryLot, ProductInventoryProfile, Warehouse, WarehouseLocation } from '../../data/entities'
+import { InventoryBalance, InventoryLot, InventoryMovement, ProductInventoryProfile, Warehouse, WarehouseLocation } from '../../data/entities'
 
 jest.mock('@open-mercato/shared/lib/commands/helpers', () => ({
   emitCrudSideEffects: jest.fn(async () => undefined),
@@ -222,5 +222,86 @@ describe('wms inventory adjust / cycle-count lot and serial tracking', () => {
 
     await expect(run(target, {}, em)).rejects.toMatchObject({ status: 422, body: { error: 'lot_required' } })
     expect(createdBalances(em)).toHaveLength(0)
+  })
+})
+
+describe('wms inventory mutations keep a serial bucket at 0 or 1 unit', () => {
+  const serialBucket = (quantityOnHand: string) => ({ ...untrackedBucket(quantityOnHand), serialNumber: 'SN-0001' })
+  const serial = { serialNumber: 'SN-0001' }
+  const receive = {
+    command: 'wms.inventory.receive',
+    input: { ...baseInput, ...serial, quantity: 3, referenceType: 'manual' },
+  }
+  const move = {
+    command: 'wms.inventory.move',
+    input: {
+      ...baseInput,
+      ...serial,
+      fromLocationId: LOCATION_ID,
+      toLocationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      quantity: 1,
+      reason: 'relocate',
+      referenceType: 'manual',
+    },
+  }
+  const writtenBalances = (em: ReturnType<typeof createEm>) =>
+    em.create.mock.results
+      .filter((_result, index) => em.create.mock.calls[index][0] === InventoryBalance)
+      .map((result) => result.value as { quantityOnHand: string | number })
+
+  beforeAll(async () => {
+    await import('../inventory-actions')
+  })
+
+  beforeEach(() => {
+    findOneWithDecryption.mockReset()
+    findWithDecryption.mockReset()
+  })
+
+  it.each([
+    ['adjust up to 5 units', adjust, { ...serial, delta: 5 }, null, null],
+    ['adjust a second unit onto one already there', adjust, { ...serial, delta: 1 }, serialBucket('1'), serialBucket('1')],
+    ['receive 3 units', receive, {}, null, null],
+    ['cycle count of 3', cycleCount, { ...serial, countedQuantity: 3 }, null, null],
+    ['move onto a location that already holds the unit', move, {}, serialBucket('1'), serialBucket('1')],
+  ])('%s is refused', async (_label, target, overrides, existing, afterLock) => {
+    const em = createEm()
+    mockLookups(serialTracked, existing, afterLock)
+
+    await expect(
+      commandRegistry.get(target.command)!.execute({ ...target.input, ...overrides }, createCtx(em) as never),
+    ).rejects.toMatchObject({ status: 422, body: { error: 'invalid_serial_quantity' } })
+    const buckets = [existing, afterLock, ...writtenBalances(em)].filter((bucket) => bucket !== null)
+    expect(buckets.map((bucket) => Number(bucket.quantityOnHand)).filter((quantity) => quantity > 1)).toEqual([])
+  })
+
+  it.each([
+    ['adjust in a single unit', adjust, { ...serial, delta: 1 }, null, '1'],
+    ['adjust out the unit', adjust, { ...serial, delta: -1 }, serialBucket('1'), '0'],
+    ['cycle count of 1', cycleCount, { ...serial, countedQuantity: 1 }, null, '1'],
+    ['cycle count an over-quantity bucket down to 1', cycleCount, { ...serial, countedQuantity: 1 }, serialBucket('5'), '1'],
+  ])('%s still succeeds', async (_label, target, overrides, existing, expected) => {
+    const em = createEm()
+    mockLookups(serialTracked, existing)
+
+    await run(target, overrides, em)
+    const written = existing ?? writtenBalances(em)[0]
+    expect(String(written.quantityOnHand)).toBe(expected)
+  })
+
+  it.each([
+    ['adjust', adjust, { ...serial, delta: 5 }],
+    ['cycle count', cycleCount, { ...serial, countedQuantity: 7 }],
+  ])('%s replay of a movement recorded before the check still returns that movement', async (_label, target, overrides) => {
+    const em = createEm()
+    const existing = serialBucket('5')
+    mockLookups(serialTracked, existing)
+    const lookup = findOneWithDecryption.getMockImplementation()
+    findOneWithDecryption.mockImplementation(async (trx: unknown, entity: unknown, ...rest: unknown[]) =>
+      entity === InventoryMovement ? { id: 'movement-before-fix', quantity: '5' } : lookup?.(trx, entity, ...rest),
+    )
+
+    await expect(run(target, overrides, em)).resolves.toMatchObject({ movementId: 'movement-before-fix' })
+    expect(existing.quantityOnHand).toBe('5')
   })
 })

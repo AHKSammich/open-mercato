@@ -93,6 +93,7 @@ describe('flashMutationError', () => {
     ['invalid_location', 'wms.errors.codes.invalidLocation'],
     ['inactive_location', 'wms.errors.codes.inactiveLocation'],
     ['insufficient_stock', 'wms.errors.codes.insufficientStock'],
+    ['invalid_serial_quantity', 'wms.errors.codes.invalidSerialQuantity'],
   ])('translates the %s error code instead of flashing it raw', (code, key) => {
     const error = Object.assign(new Error(code), { status: 422, error: code })
     const translate = jest.fn((translationKey: string) => `translated:${translationKey}`)

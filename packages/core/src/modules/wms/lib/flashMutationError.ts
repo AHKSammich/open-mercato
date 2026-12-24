@@ -56,6 +56,10 @@ const ERROR_CODE_MESSAGES: Record<string, { key: string; fallback: string }> = {
     key: 'wms.errors.codes.invalidLocation',
     fallback: 'The location does not belong to this warehouse.',
   },
+  invalid_serial_quantity: {
+    key: 'wms.errors.codes.invalidSerialQuantity',
+    fallback: 'A serial number identifies one unit, so its quantity at a location can only be 0 or 1.',
+  },
   invalid_staging_location: {
     key: 'wms.errors.codes.invalidStagingLocation',
     fallback: 'Choose a staging or dock location.',

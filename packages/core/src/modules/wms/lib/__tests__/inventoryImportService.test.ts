@@ -439,6 +439,22 @@ describe('validateInventoryImport', () => {
     expect(result.rows[0]?.resolved?.delta).toBe(-3)
   })
 
+  it.each([
+    ['3', 'error', ['invalid_serial_quantity']],
+    ['1', 'valid', []],
+  ] as const)('checks that a serial row of quantity %s leaves the serial bucket at 0 or 1 unit', async (quantity, status, errors) => {
+    mockWarehouseLocationVariant(0)
+    mockTrackingProfile({ trackLot: false, trackSerial: true })
+    const result = await validateInventoryImport(createCtx(), {
+      tenantId: TENANT,
+      organizationId: ORG,
+      rows: [{ warehouseCode: 'WH-MAIN', locationCode: 'BIN-1', sku: 'SKU-001', quantity, serialNumber: 'SN-1' }],
+    })
+
+    expect(result.rows[0]?.status).toBe(status)
+    expect(result.rows[0]?.errors).toEqual(errors)
+  })
+
   it('reads the tracking profile once per distinct variant instead of once per row', async () => {
     mockWarehouseLocationVariant(0)
     mockTrackingProfile({ trackLot: true, trackSerial: false })

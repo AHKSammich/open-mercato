@@ -70,7 +70,7 @@ import {
   type InventoryReservationCreateInput,
   type InventoryReservationReleaseInput,
 } from '../data/validators'
-import { enforceInventoryTrackingRequirements } from '../lib/inventoryTrackingValidation'
+import { assertSerialBucketQuantity, enforceInventoryTrackingRequirements } from '../lib/inventoryTrackingValidation'
 import {
   extractReservationMetadata,
   findReservationBucketBalance,
@@ -938,6 +938,7 @@ const adjustInventoryCommand: CommandHandler<InventoryAdjustInput, { movementId:
       if (delta < 0 && getAvailableQuantity(balance) < Math.abs(delta) - 0.000001) {
         throw new CrudHttpError(409, { error: 'insufficient_stock' })
       }
+      assertSerialBucketQuantity(input.serialNumber, toNumber(balance.quantityOnHand) + delta)
       // Persist movement before bumping balance so a unique-constraint replay cannot
       // leave a skewed on-hand and still report idempotentReplay: false.
       const { movement, idempotentReplay } = await persistMovementWithIdempotency(trx, scope, movementInput)
@@ -1125,6 +1126,7 @@ export async function applyInventoryReceiveInTransaction(
     lotId: resolvedLotId ?? null,
     serialNumber: input.serialNumber ?? null,
   })
+  assertSerialBucketQuantity(input.serialNumber, toNumber(balance.quantityOnHand) + input.quantity)
   // Persist movement before bumping balance so a unique-constraint replay cannot
   // leave an inflated on-hand and still report idempotentReplay: false.
   const { movement, idempotentReplay } = await persistMovementWithIdempotency(trx, scope, movementInput)
@@ -1352,6 +1354,8 @@ export async function applyInventoryMoveInTransaction(
   if (getAvailableQuantity(sourceBalance) < input.quantity - 0.000001) {
     throw new CrudHttpError(409, { error: 'insufficient_stock' })
   }
+  assertSerialBucketQuantity(input.serialNumber, toNumber(sourceBalance.quantityOnHand) - input.quantity)
+  assertSerialBucketQuantity(input.serialNumber, toNumber(targetBalance.quantityOnHand) + input.quantity)
   setNumeric(
     sourceBalance as unknown as Record<string, unknown>,
     'quantityOnHand',
@@ -1588,6 +1592,7 @@ const cycleCountInventoryCommand: CommandHandler<InventoryCycleCountInput, { adj
           ),
         })
       }
+      assertSerialBucketQuantity(input.serialNumber, input.countedQuantity)
       // Persist movement before setting on-hand so a unique-constraint replay cannot
       // skew the balance and still report idempotentReplay: false.
       const { movement, idempotentReplay } = await persistMovementWithIdempotency(trx, scope, movementInput)

@@ -29,7 +29,7 @@ import type {
   InventoryImportValidateInput,
 } from '../data/validators'
 import { ensureOrganizationScope, ensureTenantScope } from '../commands/shared'
-import { resolveInventoryTrackingError } from './inventoryTrackingValidation'
+import { resolveInventoryTrackingError, resolveSerialBucketQuantityError } from './inventoryTrackingValidation'
 import type { InventoryImportRawRow } from './inventoryImportCsv'
 import { inventoryImportIdentity, type InventoryImportCommandContext } from './inventoryImportIdentity'
 
@@ -583,6 +583,15 @@ export async function validateInventoryImport(
         rows.push({ rowNumber, status: 'error', errors, warnings, input: raw })
         continue
       }
+    }
+
+    const serialQuantityError = Math.abs(delta) < 0.000001
+      ? null
+      : resolveSerialBucketQuantityError(serialNumber, currentOnHand + delta)
+    if (serialQuantityError) {
+      errors.push(serialQuantityError)
+      rows.push({ rowNumber, status: 'error', errors, warnings, input: raw })
+      continue
     }
 
     if (Math.abs(delta) < 0.000001) {
