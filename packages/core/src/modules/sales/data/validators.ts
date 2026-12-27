@@ -1421,6 +1421,7 @@ export const creditMemoCreateSchema = scoped.extend({
   currencyCode,
   metadata,
   customFieldSetId: uuid().optional(),
+  customFields: z.unknown().optional(),
   lines: z
     .array(
       z.object({

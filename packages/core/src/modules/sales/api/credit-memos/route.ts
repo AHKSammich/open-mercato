@@ -16,6 +16,11 @@ import { E } from '#generated/entities.ids.generated'
 
 const rawBodySchema = z.object({}).passthrough()
 
+function withFoldedCustomFields(payload: unknown): Record<string, unknown> {
+  const { base, custom } = splitCustomFieldPayload(payload)
+  return Object.keys(custom).length ? { ...base, customFields: custom } : base
+}
+
 const listSchema = z
   .object({
     page: z.coerce.number().min(1).default(1),
@@ -101,8 +106,8 @@ const crud = makeCrudRoute({
       mapInput: async ({ raw, ctx }) => {
         const { translate } = await resolveTranslations()
         const scoped = withScopedPayload(raw ?? {}, ctx, translate)
-        const { base } = splitCustomFieldPayload(scoped)
-        return withExactInvoiceInput(creditMemoCreateSchema.parse(base), base)
+        const folded = withFoldedCustomFields(scoped)
+        return withExactInvoiceInput(creditMemoCreateSchema.parse(folded), folded)
       },
     },
     update: {
@@ -111,8 +116,8 @@ const crud = makeCrudRoute({
       mapInput: async ({ raw, ctx }) => {
         const { translate } = await resolveTranslations()
         const scoped = withScopedPayload(raw ?? {}, ctx, translate)
-        const { base } = splitCustomFieldPayload(scoped)
-        return withExactInvoiceInput(creditMemoUpdateSchema.parse(base), base)
+        const folded = withFoldedCustomFields(scoped)
+        return withExactInvoiceInput(creditMemoUpdateSchema.parse(folded), folded)
       },
     },
     delete: {

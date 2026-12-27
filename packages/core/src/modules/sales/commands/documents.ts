@@ -2711,6 +2711,20 @@ function snapshotCreditMemoHeader(
   };
 }
 
+async function loadCreditMemoCustomFields(
+  em: EntityManager,
+  creditMemo: SalesCreditMemo,
+): Promise<CreditMemoGraphSnapshot["creditMemo"]["customFields"]> {
+  const customFields = await loadCustomFieldValues({
+    em,
+    entityId: E.sales.sales_credit_memo,
+    recordIds: [creditMemo.id],
+    tenantIdByRecord: { [creditMemo.id]: creditMemo.tenantId },
+    organizationIdByRecord: { [creditMemo.id]: creditMemo.organizationId },
+  });
+  return customFields[creditMemo.id] ?? null;
+}
+
 async function snapshotCreditMemoGraph(
   em: EntityManager,
   creditMemo: SalesCreditMemo,
@@ -2723,15 +2737,9 @@ async function snapshotCreditMemoGraph(
     { orderBy: { lineNumber: "asc" } },
     scope,
   );
-  const customFields = await loadCustomFieldValues({
-    em,
-    entityId: E.sales.sales_credit_memo,
-    recordIds: [creditMemo.id],
-    tenantIdByRecord: { [creditMemo.id]: scope.tenantId },
-    organizationIdByRecord: { [creditMemo.id]: scope.organizationId },
-  });
+  const customFields = await loadCreditMemoCustomFields(em, creditMemo);
   return {
-    creditMemo: snapshotCreditMemoHeader(creditMemo, customFields[creditMemo.id] ?? null),
+    creditMemo: snapshotCreditMemoHeader(creditMemo, customFields),
     lines: lines.map((line) => ({
       id: line.id,
       orderLineId: line.orderLineId ?? null,
@@ -12753,6 +12761,29 @@ const creditMemoCrudEvents: CrudEventsConfig<SalesCreditMemo> = {
   }),
 };
 
+async function writeCreditMemoCustomFields(
+  em: EntityManager,
+  creditMemoId: string,
+  scope: InvoiceRecordScope,
+  customFields: unknown,
+): Promise<void> {
+  const values = narrowInvoiceCustomFieldInput(customFields);
+  if (!values) return;
+  const sanitized = await sanitizeCustomFieldHtmlRichTextValuesServer(em, {
+    entityId: E.sales.sales_credit_memo,
+    organizationId: scope.organizationId,
+    tenantId: scope.tenantId,
+    values,
+  });
+  await setRecordCustomFields(em, {
+    entityId: E.sales.sales_credit_memo,
+    recordId: creditMemoId,
+    organizationId: scope.organizationId,
+    tenantId: scope.tenantId,
+    values: normalizeCustomFieldValues(sanitized),
+  });
+}
+
 const createCreditMemoCommand: CommandHandler<
   CreditMemoCreateInput,
   { creditMemoId: string }
@@ -12899,18 +12930,14 @@ const createCreditMemoCommand: CommandHandler<
               );
             }
           }
-
-          if (parsed.customFieldSetId) {
-            await setRecordCustomFields(em, {
-              entityId: E.sales.sales_credit_memo,
-              recordId: creditMemoId,
-              organizationId: parsed.organizationId,
-              tenantId: parsed.tenantId,
-              values: normalizeCustomFieldValues(
-                ((parsed as Record<string, unknown>).customFields as Record<string, unknown>) ?? {},
-              ),
-            });
-          }
+        },
+        async () => {
+          await writeCreditMemoCustomFields(
+            em,
+            creditMemoId,
+            { organizationId: parsed.organizationId, tenantId: parsed.tenantId },
+            parsed.customFields,
+          );
         },
       ],
       { transaction: true },
@@ -12976,6 +13003,12 @@ const createCreditMemoCommand: CommandHandler<
       if (!creditMemo) return;
       ensureOrganizationScope(ctx, creditMemo.organizationId);
       ensureTenantScope(ctx, creditMemo.tenantId);
+      await tx.nativeDelete(CustomFieldValue, {
+        entityId: E.sales.sales_credit_memo,
+        recordId: creditMemo.id,
+        organizationId: creditMemo.organizationId,
+        tenantId: creditMemo.tenantId,
+      });
       await tx.nativeDelete(SalesCreditMemoLine, { creditMemo: creditMemo.id });
       tx.remove(creditMemo);
       await tx.flush();
@@ -13012,6 +13045,7 @@ const creditMemoUpdateChangeKeys = [
   "grandTotalNetAmount",
   "grandTotalGrossAmount",
   "metadata",
+  "customFields",
 ] as const;
 
 function selectCreditMemoUpdateChangeKeys(
@@ -13142,12 +13176,18 @@ const updateCreditMemoCommand: CommandHandler<
           applyCreditMemoHeaderUpdate(locked, parsed, resolvedStatus);
           locked.updatedAt = new Date();
         },
+        ...(parsed.customFields === undefined
+          ? []
+          : [() => writeCreditMemoCustomFields(em, id, scope, parsed.customFields)]),
         async () => {
           const persisted = await findCreditMemoHeader(em, id, scope, { refresh: true });
           if (!persisted) throw new Error("[internal] Locked credit memo disappeared during update");
           creditMemo = persisted;
+          const customFields = parsed.customFields === undefined
+            ? before.creditMemo.customFields
+            : await loadCreditMemoCustomFields(em, persisted);
           const after = {
-            creditMemo: snapshotCreditMemoHeader(persisted, before.creditMemo.customFields),
+            creditMemo: snapshotCreditMemoHeader(persisted, customFields),
             lines: before.lines,
           };
           lockedCreditMemoSnapshots.set(result, { before, after });
@@ -13252,6 +13292,23 @@ const updateCreditMemoCommand: CommandHandler<
           creditMemo.metadata = before.creditMemo.metadata ? cloneJson(before.creditMemo.metadata) : null;
           creditMemo.updatedAt = new Date();
         },
+        ...(auditValuesEqual(before.creditMemo.customFields, after?.creditMemo.customFields)
+          ? []
+          : [
+              () =>
+                setRecordCustomFields(em, {
+                  entityId: E.sales.sales_credit_memo,
+                  recordId: before.creditMemo.id,
+                  organizationId: scope.organizationId,
+                  tenantId: scope.tenantId,
+                  values: toSnapshotCustomFieldWriteValues(
+                    buildCustomFieldResetMap(
+                      before.creditMemo.customFields ?? undefined,
+                      after?.creditMemo.customFields ?? undefined,
+                    ),
+                  ),
+                }),
+            ]),
       ],
       { transaction: true },
     );
