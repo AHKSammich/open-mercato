@@ -4,13 +4,6 @@ import { readJsonSafe } from '@open-mercato/core/helpers/integration/generalFixt
 import { withClient } from '@open-mercato/core/helpers/integration/dbFixtures'
 import { expectOperation, skipIfUndoTestsDisabled, undoByToken } from '@open-mercato/core/helpers/integration/undoHarness'
 
-/**
- * TC-SALES-CM-CF-001 — credit memo custom fields.
- *
- * The credit memo route dropped `cf_*` / `customFields` input and the update
- * command had no write path, so credit memo custom fields were never stored.
- */
-
 const CREDIT_MEMOS = '/api/sales/credit-memos'
 const DEFINITIONS = '/api/entities/definitions'
 const CREDIT_MEMO_ENTITY = 'sales:sales_credit_memo'

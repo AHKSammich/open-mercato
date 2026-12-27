@@ -58,22 +58,11 @@ type CreditMemoResult = { creditMemoId: string }
 
 function makeCreditMemo(): SalesCreditMemo {
   return Object.assign(new SalesCreditMemo(), {
+    ...SCOPE,
     id: CREDIT_MEMO_ID,
-    organizationId: ORGANIZATION_ID,
-    tenantId: TENANT_ID,
     creditMemoNumber: 'CM-OLD',
-    statusEntryId: null,
-    status: null,
     reason: 'Stored reason',
-    issueDate: new Date('2026-07-02T00:00:00.000Z'),
     currencyCode: 'EUR',
-    subtotalNetAmount: '50',
-    subtotalGrossAmount: '61.5',
-    taxTotalAmount: '11.5',
-    grandTotalNetAmount: '50',
-    grandTotalGrossAmount: '61.5',
-    metadata: null,
-    customFieldSetId: null,
     updatedAt: new Date('2026-07-02T00:00:00.000Z'),
     deletedAt: null,
   })
@@ -90,7 +79,6 @@ function makeHarness(creditMemo: SalesCreditMemo) {
     remove: jest.fn(),
     nativeDelete: jest.fn(async () => 0),
     transactional: jest.fn(),
-    getReference: jest.fn(),
     flush: jest.fn(async () => undefined),
     clear: jest.fn(),
     begin: jest.fn(async () => undefined),
@@ -150,13 +138,7 @@ describe('credit memo custom fields', () => {
       const mapInput = actions?.[action]?.mapInput
       if (!mapInput) throw new Error(`[internal] ${action} mapInput missing`)
       const { ctx } = makeHarness(makeCreditMemo())
-      const raw = {
-        ...SCOPE,
-        id: CREDIT_MEMO_ID,
-        currencyCode: 'EUR',
-        cf_reason_code: 'damaged',
-        customFields: { approved: false },
-      }
+      const raw = { ...SCOPE, id: CREDIT_MEMO_ID, currencyCode: 'EUR', cf_reason_code: 'damaged', customFields: { approved: false } }
       const mapped = await mapInput({ raw, parsed: raw, ctx })
       expect(mapped).toMatchObject({ customFields: { reason_code: 'damaged', approved: false } })
     },
@@ -201,15 +183,6 @@ describe('credit memo custom fields', () => {
     expect(entityManager.nativeDelete).toHaveBeenCalledWith(SalesCreditMemoLine, { creditMemo: CREDIT_MEMO_ID })
   })
 
-  it('sales.credit_memos.create writes nothing when no custom fields are sent', async () => {
-    const { ctx } = makeHarness(makeCreditMemo())
-    const handler = getHandler<CreditMemoCreateInput>('sales.credit_memos.create')
-
-    await handler.execute({ ...SCOPE, creditMemoNumber: 'CM-NEW', currencyCode: 'EUR' }, ctx)
-
-    expect(setRecordCustomFieldsMock).not.toHaveBeenCalled()
-  })
-
   it('sales.credit_memos.update stores custom fields, records them in the after snapshot, and undo resets them', async () => {
     const creditMemo = makeCreditMemo()
     const { ctx, entityManager } = makeHarness(creditMemo)
@@ -244,11 +217,7 @@ describe('credit memo custom fields', () => {
     })
 
     setRecordCustomFieldsMock.mockClear()
-    await handler.undo?.({
-      input,
-      ctx,
-      logEntry: { snapshotBefore: log?.snapshotBefore, snapshotAfter: log?.snapshotAfter },
-    })
+    await handler.undo?.({ input, ctx, logEntry: { snapshotBefore: log?.snapshotBefore, snapshotAfter: log?.snapshotAfter } })
     expect(setRecordCustomFieldsMock).toHaveBeenCalledWith(entityManager, {
       entityId: E.sales.sales_credit_memo,
       recordId: CREDIT_MEMO_ID,
@@ -257,7 +226,7 @@ describe('credit memo custom fields', () => {
     })
   })
 
-  it('sales.credit_memos.update leaves custom fields alone when none are sent', async () => {
+  it('sales.credit_memos.create and update leave custom fields alone when none are sent', async () => {
     const { ctx } = makeHarness(makeCreditMemo())
     const handler = getHandler<CreditMemoUpdateInput>('sales.credit_memos.update')
     loadCustomFieldValuesMock.mockResolvedValue({ [CREDIT_MEMO_ID]: { cf_reason_code: 'damaged' } })
@@ -266,11 +235,10 @@ describe('credit memo custom fields', () => {
     const result = await handler.execute(input, ctx)
     const after = await handler.captureAfter?.(input, result, ctx)
     const log = await handler.buildLog?.({ input, result, ctx, snapshots: { after } })
-    await handler.undo?.({
-      input,
-      ctx,
-      logEntry: { snapshotBefore: log?.snapshotBefore, snapshotAfter: log?.snapshotAfter },
-    })
+    await handler.undo?.({ input, ctx, logEntry: { snapshotBefore: log?.snapshotBefore, snapshotAfter: log?.snapshotAfter } })
+
+    await getHandler<CreditMemoCreateInput>('sales.credit_memos.create')
+      .execute({ ...SCOPE, creditMemoNumber: 'CM-NEW', currencyCode: 'EUR' }, ctx)
 
     expect(setRecordCustomFieldsMock).not.toHaveBeenCalled()
     expect(after).toMatchObject({ creditMemo: { customFields: { cf_reason_code: 'damaged' } } })
