@@ -566,6 +566,16 @@ describe('the payment operation key ledger follows the payment to another order'
     expect(ledgerUpdates(unkeyed.tx)).toHaveLength(0)
   })
 
+  it('undo of a move restores the payment to its order and re-links the key there', async () => {
+    const payment = { ...keyedPayment(), order: { id: OTHER_ORDER_ID } }
+    stubPaymentAndOrders(payment)
+    const { em, tx } = buildEm()
+    const moved = { ...paymentSnapshot(KEY), orderId: OTHER_ORDER_ID }
+    await commandRegistry.get('sales.payments.update')!.undo!({ logEntry: { commandPayload: { undo: { before: paymentSnapshot(KEY), after: moved } } }, ctx: buildCtx(em).ctx } as never)
+    expect(payment.order).toMatchObject({ id: ORDER_ID })
+    expect(ledgerUpdates(tx).map(([, where]) => where)).toEqual([retireElsewhere(ORDER_ID), relinkOn(ORDER_ID)])
+  })
+
   it('a restore keeps the key live only on the order of the restored snapshot', async () => {
     stubPaymentAndOrders(keyedPayment())
     const em = { create: jest.fn(), getReference: jest.fn((_entity: unknown, id: unknown) => ({ id })), flush: jest.fn(), persist: jest.fn(), nativeUpdate: jest.fn() }
