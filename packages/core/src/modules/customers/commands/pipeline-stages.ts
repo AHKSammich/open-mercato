@@ -143,9 +143,32 @@ const updatePipelineStageCommand: CommandHandler<PipelineStageUpdateInput, void>
 
     const dictionaryEntryTouched = parsed.label !== undefined || parsed.color !== undefined || parsed.icon !== undefined
     await withAtomicFlush(em, [
-      () => {
+      async () => {
+        const nextOrder = parsed.order
+        if (nextOrder !== undefined && nextOrder !== stage.order) {
+          const currentOrder = stage.order
+          const siblings = await findWithDecryption(
+            em,
+            CustomerPipelineStage,
+            { tenantId: stage.tenantId, organizationId: stage.organizationId, pipelineId: stage.pipelineId },
+            undefined,
+            { tenantId: stage.tenantId, organizationId: stage.organizationId },
+          )
+          if (siblings.some((sibling) => sibling.id !== stage.id && sibling.order === nextOrder)) {
+            const movingDown = nextOrder > currentOrder
+            for (const sibling of siblings) {
+              if (sibling.id === stage.id) continue
+              const between = movingDown
+                ? sibling.order > currentOrder && sibling.order <= nextOrder
+                : sibling.order >= nextOrder && sibling.order < currentOrder
+              if (!between) continue
+              sibling.order += movingDown ? -1 : 1
+              sibling.updatedAt = new Date()
+            }
+          }
+          stage.order = nextOrder
+        }
         if (parsed.label !== undefined) stage.label = parsed.label
-        if (parsed.order !== undefined) stage.order = parsed.order
         if (parsed.defaultProbability !== undefined) stage.defaultProbability = parsed.defaultProbability
         stage.updatedAt = new Date()
       },
