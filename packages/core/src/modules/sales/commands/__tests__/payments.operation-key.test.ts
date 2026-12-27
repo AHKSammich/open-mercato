@@ -422,7 +422,8 @@ function ledgerUpdates(target: { nativeUpdate: jest.Mock }) {
 }
 
 const RETIRE_WHERE = { tenantId: TENANT_ID, organizationId: ORG_ID, paymentId: { $in: [PAYMENT_ID] } }
-const RELINK_WHERE = { tenantId: TENANT_ID, organizationId: ORG_ID, originalPaymentId: PAYMENT_ID, operationKey: KEY, paymentId: null }
+const RETIRE_ELSEWHERE_WHERE = { tenantId: TENANT_ID, organizationId: ORG_ID, paymentId: PAYMENT_ID, orderId: { $ne: ORDER_ID } }
+const RELINK_WHERE = { tenantId: TENANT_ID, organizationId: ORG_ID, orderId: ORDER_ID, originalPaymentId: PAYMENT_ID, operationKey: KEY, paymentId: null }
 
 describe('the payment operation key ledger follows the payment row', () => {
   beforeAll(async () => {
@@ -477,9 +478,8 @@ describe('the payment operation key ledger follows the payment row', () => {
     expect(createdEntities(tx, SalesPayment)[0]).toMatchObject({ id: PAYMENT_ID })
     const restored = tx.create.mock.results.find((entry, index) => tx.create.mock.calls[index][0] === SalesPayment)?.value
     expect(restored.operationKey).toBe(KEY)
-    expect(ledgerUpdates(tx)).toHaveLength(1)
-    expect(ledgerUpdates(tx)[0][1]).toEqual(RELINK_WHERE)
-    expect(ledgerUpdates(tx)[0][2]).toMatchObject({ paymentId: PAYMENT_ID })
+    expect(ledgerUpdates(tx).map(([, where]) => where)).toEqual([RETIRE_ELSEWHERE_WHERE, RELINK_WHERE])
+    expect(ledgerUpdates(tx)[1][2]).toMatchObject({ paymentId: PAYMENT_ID })
   })
 
   it('a restore of an unkeyed or pre-key snapshot neither sets a key nor touches the ledger', async () => {
@@ -502,8 +502,7 @@ describe('the payment operation key ledger follows the payment row', () => {
     stubPayment(null)
     const undone = buildEm()
     await deleteHandler.undo!({ logEntry: { commandPayload: { undo: { before: paymentSnapshot(KEY) } } }, ctx: buildCtx(undone.em).ctx } as never)
-    expect(ledgerUpdates(undone.tx)).toHaveLength(1)
-    expect(ledgerUpdates(undone.tx)[0][1]).toEqual(RELINK_WHERE)
+    expect(ledgerUpdates(undone.tx).map(([, where]) => where)).toEqual([RETIRE_ELSEWHERE_WHERE, RELINK_WHERE])
   })
 
   it('sales.payments.delete of an unkeyed payment touches no ledger row', async () => {
@@ -512,5 +511,65 @@ describe('the payment operation key ledger follows the payment row', () => {
     await commandRegistry.get('sales.payments.delete')!.execute!({ id: PAYMENT_ID, tenantId: TENANT_ID, organizationId: ORG_ID }, buildCtx(em).ctx)
     expect(tx.remove).toHaveBeenCalled()
     expect(ledgerUpdates(tx)).toHaveLength(0)
+  })
+})
+
+describe('the payment operation key ledger follows the payment to another order', () => {
+  const OTHER_ORDER_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  const retireElsewhere = (orderId: string) => ({ ...RETIRE_ELSEWHERE_WHERE, orderId: { $ne: orderId } })
+  const relinkOn = (orderId: string) => ({ ...RELINK_WHERE, orderId })
+
+  beforeAll(async () => {
+    await import('../payments')
+  })
+
+  function stubPaymentAndOrders(payment: ReturnType<typeof keyedPayment>) {
+    ;(findOneWithDecryption as jest.Mock).mockImplementation(async (_em: unknown, entity: unknown, where: { id?: string }) => {
+      if (entity === SalesOrder) return { ...makeOrder(), id: where?.id ?? ORDER_ID }
+      if (entity === SalesPayment) return payment
+      return null
+    })
+  }
+
+  async function update(ctx: unknown, input: Record<string, unknown>) {
+    return commandRegistry.get('sales.payments.update')!.execute!(
+      { id: PAYMENT_ID, tenantId: TENANT_ID, organizationId: ORG_ID, ...input },
+      ctx as never,
+    )
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('moving a keyed payment to another order retires the origin key and re-links a key recorded on the destination, in the update transaction', async () => {
+    const payment = keyedPayment()
+    stubPaymentAndOrders(payment)
+    const { em, tx } = buildEm()
+    await update(buildCtx(em).ctx, { orderId: OTHER_ORDER_ID })
+    expect(payment.order).toMatchObject({ id: OTHER_ORDER_ID })
+    expect(ledgerUpdates(tx).map(([, where]) => where)).toEqual([retireElsewhere(OTHER_ORDER_ID), relinkOn(OTHER_ORDER_ID)])
+    expect(ledgerUpdates(tx)[0][2]).toMatchObject({ paymentId: null })
+    expect(ledgerUpdates(tx)[1][2]).toMatchObject({ paymentId: PAYMENT_ID })
+  })
+
+  it('an update that keeps the order, or moves an unkeyed payment, touches no ledger row', async () => {
+    stubPaymentAndOrders(keyedPayment())
+    const unmoved = buildEm()
+    await update(buildCtx(unmoved.em).ctx, { paymentReference: 'gw-2' })
+    await update(buildCtx(unmoved.em).ctx, { orderId: ORDER_ID.toUpperCase() })
+    expect(ledgerUpdates(unmoved.tx)).toHaveLength(0)
+
+    stubPaymentAndOrders(keyedPayment(null))
+    const unkeyed = buildEm()
+    await update(buildCtx(unkeyed.em).ctx, { orderId: OTHER_ORDER_ID })
+    expect(ledgerUpdates(unkeyed.tx)).toHaveLength(0)
+  })
+
+  it('a restore keeps the key live only on the order of the restored snapshot', async () => {
+    stubPaymentAndOrders(keyedPayment())
+    const em = { create: jest.fn(), getReference: jest.fn((_entity: unknown, id: unknown) => ({ id })), flush: jest.fn(), persist: jest.fn(), nativeUpdate: jest.fn() }
+    await restorePaymentSnapshot(em as never, paymentSnapshot(KEY))
+    expect(ledgerUpdates(em).map(([, where]) => where)).toEqual([retireElsewhere(ORDER_ID), relinkOn(ORDER_ID)])
   })
 })

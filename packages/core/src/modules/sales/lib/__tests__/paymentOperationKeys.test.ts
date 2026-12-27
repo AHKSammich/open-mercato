@@ -106,7 +106,7 @@ describe('payment operation key helpers', () => {
     expect(unkeyed.nativeUpdate).not.toHaveBeenCalled()
   })
 
-  it('re-links only the retired ledger that originally recorded the payment', async () => {
+  it('re-links only the retired ledger that originally recorded the payment on that order', async () => {
     const em = buildEm()
     await relinkPaymentOperationKey(em as never, { ...scope, orderId: ORDER_ID, operationKey: 'checkout:t1:payment', paymentId: PAYMENT_ID })
     expect(em.nativeUpdate).toHaveBeenCalledTimes(1)
@@ -115,6 +115,7 @@ describe('payment operation key helpers', () => {
     expect(where).toEqual({
       tenantId: TENANT_ID,
       organizationId: ORG_ID,
+      orderId: ORDER_ID,
       originalPaymentId: PAYMENT_ID,
       operationKey: 'checkout:t1:payment',
       paymentId: null,

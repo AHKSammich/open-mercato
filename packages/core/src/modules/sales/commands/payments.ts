@@ -52,9 +52,9 @@ import {
   PAYMENT_OPERATION_KEY_INDEX,
   findPaymentOperationKey,
   isPaymentOperationKeyViolation,
-  relinkPaymentOperationKey,
   resolvePaymentOperationKeyReplay,
   retirePaymentOperationKeys,
+  syncPaymentOperationKeyOrder,
 } from '../lib/paymentOperationKeys'
 import { PAYMENT_EXACT_AMOUNT_FIELDS } from '../lib/exactAmountFields'
 import { assertOrderCanBeCancelled, isCancelledOrderStatus } from '../lib/orderCancellationGuard'
@@ -316,11 +316,11 @@ export async function restorePaymentSnapshot(em: EntityManager, snapshot: Paymen
     ? Object.assign(existing, values)
     : em.create<SalesPaymentWithTimestampDefaults>(SalesPayment, { id: snapshot.id, createdAt: snapshot.createdAt ? new Date(snapshot.createdAt) : restoredAt, ...values })
   await em.flush()
-  if (entity.operationKey && snapshot.orderId) {
-    await relinkPaymentOperationKey(em, {
+  if (entity.operationKey) {
+    await syncPaymentOperationKeyOrder(em, {
       tenantId: snapshot.tenantId,
       organizationId: snapshot.organizationId,
-      orderId: snapshot.orderId,
+      orderId: snapshot.orderId ?? null,
       operationKey: entity.operationKey,
       paymentId: entity.id,
     })
@@ -1223,6 +1223,10 @@ const updatePaymentCommand: CommandHandler<
             })
           }
           payment.order = order
+        }
+        const movedToOrderId = resolveRefId(payment.order)
+        if (payment.operationKey && movedToOrderId?.toLowerCase() !== previousOrderId?.toLowerCase()) {
+          await syncPaymentOperationKeyOrder(tx, { ...scope, orderId: movedToOrderId, operationKey: payment.operationKey, paymentId: payment.id })
         }
       }
       if (input.paymentMethodId !== undefined) {

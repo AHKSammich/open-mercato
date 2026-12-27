@@ -97,12 +97,31 @@ export async function relinkPaymentOperationKey(
     {
       tenantId: link.tenantId,
       organizationId: link.organizationId,
+      orderId: link.orderId,
       originalPaymentId: link.paymentId,
       operationKey: link.operationKey,
       paymentId: null,
     },
     { paymentId: link.paymentId, updatedAt: new Date() },
   )
+}
+
+/** Keeps a keyed payment's key live only on the order the payment now sits on (order moves, their undo, restores). */
+export async function syncPaymentOperationKeyOrder(
+  em: EntityManager,
+  link: PaymentOperationKeyScope & { orderId: string | null; operationKey: string; paymentId: string },
+): Promise<void> {
+  await em.nativeUpdate(
+    SalesPaymentOperationKey,
+    {
+      tenantId: link.tenantId,
+      organizationId: link.organizationId,
+      paymentId: link.paymentId,
+      ...(link.orderId ? { orderId: { $ne: link.orderId } } : {}),
+    },
+    { paymentId: null, updatedAt: new Date() },
+  )
+  if (link.orderId) await relinkPaymentOperationKey(em, { ...link, orderId: link.orderId })
 }
 
 export const DOCUMENT_CREATION_KEY_SCOPE_UNIQUE = 'sales_document_creation_keys_scope_key_unique'
